@@ -2977,7 +2977,7 @@ function weeklyRecap() {
     meta:'Security Insight가 수집한 변경 이력 기준 (실제 공개·등재 수와 다를 수 있음)',
     url:'',
     lines:[
-      `KEV 신규 등재 ${count('kev')}건 · 신규 공개 ${count('published')}건 · 패치·완화 정보 변경 ${count('remediation')}건`,
+      `KEV 신규 등재 ${count('kev')}건 · 패치·완화 정보 변경 ${count('remediation')}건`,
       `목록의 KEV ${kevItems.length}건 중 CISA 기한 지남 ${overdue}건 · 7일 내 기한 ${dueSoon}건 · 랜섬웨어 악용 ${kevItems.filter((item) => item.kevRansomware).length}건`,
       ...(topAreas ? [`영향 영역 상위: ${topAreas}`] : []),
       ...upcomingPatchDays(kstToday(), 14).map((day) => `${day.date} ${day.vendor} ${day.name}`),
@@ -2986,23 +2986,87 @@ function weeklyRecap() {
   };
 }
 
+const lastBriefingKey = 'security-insight-last-briefing-mail';
+// Time the previous briefing mail was downloaded in this browser; 0 when never.
+const lastBriefingAt = () => Number(localStorage.getItem(lastBriefingKey)) || 0;
+const isNewSince = (since, ...stamps) => since > 0 && stamps.some((stamp) => Date.parse(stamp) > since);
+const newMark = (flag) => flag ? '[NEW] ' : '';
+
+function mailCve(item, since = 0) {
+  const days = kevDueDays(item);
+  const fixes = [...new Set([...(item.fixes || []), ...(item.describedFixes || [])])].slice(0, 2);
+  const meta = [
+    item.product,
+    ...impactAreas(item).slice(0, 1).map((area) => impactLabels[area]),
+    `CVSS ${Number.isFinite(item.cvss) ? cvss(item) : '미확인'}`,
+    `EPSS ${item.epss ? epss(item) : '미확인'}`,
+    item.kev === true ? `KEV 등재${days !== null ? ` (CISA ${kevDueLabel(days)})` : ''}` : item.kev === false ? 'KEV 미등재' : 'KEV 미확인',
+    item.kevRansomware ? '랜섬웨어 악용' : '',
+  ].filter(Boolean).join(' · ');
+  const reason = priorityReasons.get(item.id);
+  return {
+    title: `${newMark(isNewSince(since, item.published, item.kevDate))}${item.id} · ${cveHeading(item)}`,
+    meta,
+    url: cveUrl(item.id),
+    lines: [
+      ...(reason ? [`선정 이유: ${reason}`] : []),
+      `첫 점검: ${firstAssetCheck(item)}`,
+      fixes.length ? `패치 기준: ${fixes.join(', ')}` : '패치 기준: 공식 공지에서 확인 필요',
+    ],
+  };
+}
+
+function mailSubject() {
+  const now = new Date();
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('ko-KR', {timeZone:'Asia/Seoul', month:'numeric', day:'numeric',
+    weekday:'short', hour:'numeric', hourCycle:'h23'}).formatToParts(now).map(({type, value}) => [type, value]));
+  const yesterday = new Date(Date.parse(kstToday()) - 86400000).toISOString().slice(0, 10);
+  const newKev = data.cves.filter((item) => item.kev === true && (item.kevDate || '') >= yesterday).length;
+  const dueSoon = data.cves.filter((item) => kevDueDays(item) !== null && kevDueDays(item) >= 0 && kevDueDays(item) <= 7).length;
+  const counts = [newKev ? `KEV 신규 ${newKev}` : '', dueSoon ? `기한 임박 ${dueSoon}` : ''].filter(Boolean);
+  return [`[보안 브리핑] ${parts.month}/${parts.day}(${parts.weekday}) ${Number(parts.hour) < 12 ? '오전' : '오후'}`, ...counts].join(' · ');
+}
+
+function mailNews(item, since) {
+  return {title:`${newMark(isNewSince(since, item.date))}${item.title}`, meta:`${item.publisher} · ${date(item.date)}`, url:item.url};
+}
+
 function buildMail() {
   const sections = [];
-  if (page === 'home') sections.push(['이번 주 현황', [weeklyRecap()]]);
-  const cves = page === 'home' ? priorities : page === 'cve' ? (selected ? [selected] : rowsForFilters()) : [];
-  if (cves.length) sections.push(['우선 확인할 CVE', cves.map((item) => ({
-    title: `${item.id} · ${item.title}`,
-    meta: `CVSS ${cvss(item)} · EPSS ${epss(item)} · KEV ${kev(item)}`,
-    url: cveUrl(item.id),
-    note: patchRecords(item).length ? '제품·릴리스별 패치 근거는 CVE 상세에서 확인' : '',
-  }))]);
-  if (page !== 'cve') {
-    const articles = (page === 'home' ? data.news.slice(0, 8) : filteredNews()).map((item) => ({
-      title:item.title, meta:`${item.publisher} · ${date(item.date)}`, url:item.url,
-    }));
-    if (articles.length) sections.push([page === 'home' ? '최신 보안 소식' : labels[page], articles]);
+  const since = page === 'home' ? lastBriefingAt() : 0;
+  if (page === 'home') {
+    sections.push(['이번 주 현황', [weeklyRecap()]]);
   }
-  return renderMail(`Security Insight · ${labels[page]}`, sections, location.href);
+  const cves = page === 'home' ? priorities : page === 'cve' ? (selected ? [selected] : rowsForFilters()) : [];
+  if (cves.length) sections.push(['우선 확인할 CVE', cves.map((item) => mailCve(item, since))]);
+  if (page === 'home') {
+    const seen = new Set();
+    const newKev = (data.history || []).filter((event) => event.type === 'kev' && !seen.has(event.id) && seen.add(event.id))
+      .slice(0, 10).map((event) => {
+        const item = data.cves.find((entry) => entry.id === event.id);
+        const days = item ? kevDueDays(item) : null;
+        return {title:`${newMark(isNewSince(since, event.at))}${event.id} · ${item ? cveHeading(item) : event.title}`, url:cveUrl(event.id),
+          meta:[item?.product, `등재 ${historyDate(event)}`, days !== null ? `CISA ${kevDueLabel(days)}` : '',
+            item?.kevRansomware ? '랜섬웨어 악용' : ''].filter(Boolean).join(' · ')};
+      });
+    if (newKev.length) sections.push(['이번 주 신규 KEV', newKev]);
+    const advisories = data.news.filter((item) => item.kind === 'advisory').slice(0, 6).map((item) => mailNews(item, since));
+    if (advisories.length) sections.push(['KISA 보호나라 공지', advisories]);
+    // 7. news split by region; CVE-linked articles first, then newest
+    const ranked = data.news.filter((item) => item.kind !== 'advisory')
+      .sort((a, b) => Number(b.cves.length > 0) - Number(a.cves.length > 0) || (b.date || '').localeCompare(a.date || ''));
+    const domestic = ranked.filter((item) => item.korea).slice(0, 5).map((item) => mailNews(item, since));
+    const overseas = ranked.filter((item) => !item.korea).slice(0, 5).map((item) => mailNews(item, since));
+    if (domestic.length) sections.push(['국내 보안 소식', domestic]);
+    if (overseas.length) sections.push(['해외 보안 소식', overseas]);
+  } else if (page !== 'cve') {
+    const articles = filteredNews().map((item) => mailNews(item, 0));
+    if (articles.length) sections.push([labels[page], articles]);
+  }
+  const fresh = since ? sections.reduce((sum, [, items]) => sum + items.filter((item) => item.title.startsWith('[NEW] ')).length, 0) : 0;
+  const stamp = `마지막 업데이트 ${date(data.updatedAt)}${since ? ` · 지난 브리핑(${date(since)}) 이후 새 항목 ${fresh}건 [NEW] 표시` : ''}`;
+  const draft = renderMail(`Security Insight · ${labels[page]}`, sections, location.href, stamp);
+  return {...draft, subject: page === 'home' ? mailSubject() : draft.title, briefing: page === 'home'};
 }
 
 function renderMail(title, sections, address, stamp = `마지막 업데이트 ${date(data.updatedAt)}`) {
@@ -3113,7 +3177,7 @@ $('#open-email').addEventListener('click', () => {
   cveMailContext = undefined;
   cveMailOptions.hidden = true;
   mailDraft = buildMail();
-  $('#email-scope').textContent = `${labels[page]} · ${mailDraft.count}건`;
+  $('#email-scope').textContent = `제목: ${mailDraft.subject} · ${mailDraft.count}건`;
   $('#email-preview').srcdoc = mailDraft.markup;
   $('#email-dialog').showModal();
 });
@@ -3143,7 +3207,10 @@ $('#email-form').addEventListener('submit', (event) => {
   const boundary = `SecurityInsight-${Date.now()}`;
   const wrapped = (value) => base64(value).match(/.{1,76}/g).join('\r\n');
   const sections = [['text/plain', mailDraft.plain], ['text/html', mailDraft.markup]];
-  const encodedSubject = mailDraft.title.split(' · ').map((part) => `=?UTF-8?B?${base64(part)}?=`).join(' / ');
+  // RFC 2047: encoded-words stay under 75 chars; adjacent words join without the folding space
+  const subjectChars = [...(mailDraft.subject || mailDraft.title)];
+  const encodedSubject = Array.from({length:Math.ceil(subjectChars.length / 12)}, (_, index) =>
+    `=?UTF-8?B?${base64(subjectChars.slice(index * 12, index * 12 + 12).join(''))}?=`).join('\r\n ');
   const message = [
     'X-Unsent: 1', `To: ${address}`, `Subject: ${encodedSubject}`, 'MIME-Version: 1.0',
     `Content-Type: multipart/alternative; boundary="${boundary}"`, '',
@@ -3151,6 +3218,7 @@ $('#email-form').addEventListener('submit', (event) => {
       'Content-Transfer-Encoding: base64', '', wrapped(body), '']),
     `--${boundary}--`, '',
   ].join('\r\n');
+  if (mailDraft.briefing && !cveMailContext) localStorage.setItem(lastBriefingKey, String(Date.now()));
   downloadBlob(new Blob([message], {type:'message/rfc822'}), cveMailContext ? `${cveMailContext.item.id}.eml` : 'security-insight.eml');
 });
 

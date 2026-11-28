@@ -473,3 +473,6 @@ dialog code { overflow-wrap: anywhere; }
 .impact-summary small { color: var(--muted); }
 
 .impact-coverage { margin-inline-start: .5rem; color: var(--text); font-variant-numeric: tabular-nums; }
+.patch-day { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; margin:8px 0; font-size:13px; }
+.patch-day time { font-variant-numeric:tabular-nums; color:var(--muted); }
+.patch-day small { color:var(--muted); }

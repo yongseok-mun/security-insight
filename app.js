@@ -2008,6 +2008,48 @@ function myWork() {
   </section>`;
 }
 
+// Vendor scheduled security releases, from each vendor's published cadence rule (dates in the vendor's local time).
+const patchSchedules = [
+  {vendor:'Microsoft', name:'패치 화요일', months:null, week:2, weekday:2, note:'미국 태평양 시간 오전 10시 · 한국 시간 수요일 새벽',
+    url:'https://msrc.microsoft.com/update-guide/releaseNote'},
+  {vendor:'SAP', name:'Security Patch Day', months:null, week:2, weekday:2, note:'매월 둘째 화요일',
+    url:'https://support.sap.com/en/my-support/knowledge-base/security-notes-news.html'},
+  {vendor:'Oracle', name:'Critical Patch Update', months:[0, 3, 6, 9], week:3, weekday:2, note:'1·4·7·10월 셋째 화요일',
+    url:'https://www.oracle.com/security-alerts/'},
+];
+
+function nthWeekday(year, month, week, weekday) {
+  const first = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  return new Date(Date.UTC(year, month, 1 + (weekday - first + 7) % 7 + (week - 1) * 7));
+}
+
+function upcomingPatchDays(today = kstToday(), horizon = 45) {
+  const start = Date.parse(today);
+  const [year, month] = today.split('-').map(Number);
+  const days = [];
+  for (const schedule of patchSchedules) {
+    for (let offset = 0; offset < 4; offset++) {
+      const target = new Date(Date.UTC(year, month - 1 + offset, 1));
+      if (schedule.months && !schedule.months.includes(target.getUTCMonth())) continue;
+      const day = nthWeekday(target.getUTCFullYear(), target.getUTCMonth(), schedule.week, schedule.weekday);
+      const diff = Math.round((day - start) / 86400000);
+      if (diff >= 0 && diff <= horizon) { days.push({...schedule, date:day.toISOString().slice(0, 10), diff}); break; }
+    }
+  }
+  return days.sort((a, b) => a.diff - b.diff || a.vendor.localeCompare(b.vendor));
+}
+
+function patchCalendar() {
+  const days = upcomingPatchDays();
+  return `<section class="digest digest-cve patch-calendar"><header><h3>벤더 정기 보안 업데이트</h3></header>
+    ${days.map((day) => `<p class="patch-day"><span class="pill ${day.diff <= 7 ? 'high' : ''}">${day.diff === 0 ? '오늘' : `D-${day.diff}`}</span>
+      <time datetime="${day.date}">${day.date.slice(5).replace('-', '.')}</time>
+      <strong>${escape(day.vendor)} ${escape(day.name)}</strong><small>${escape(day.note)}</small>${link(day.url, '공식 페이지')}</p>`).join('')
+      || '<p class="feed-note">45일 안에 예정된 정기 업데이트가 없습니다.</p>'}
+    <p class="feed-note">벤더가 공개한 정기 배포 규칙으로 계산한 날짜입니다. 휴일이나 긴급 패치로 바뀔 수 있으니 공식 페이지를 확인하세요.</p>
+  </section>`;
+}
+
 function renderOverview() {
   const sections = [
     ['issues', '핵심 이슈', data.news.filter((article) => article.kind === 'advisory' || article.cves.length)],
@@ -2016,7 +2058,7 @@ function renderOverview() {
     ['dark', '다크웹 보도', data.news.filter((article) => article.dark)],
   ];
   const view = $('#overview');
-  view.innerHTML = myWork() + watchBriefing() + overviewHistory() + sections.map(([target, title, articles]) => `
+  view.innerHTML = myWork() + patchCalendar() + watchBriefing() + overviewHistory() + sections.map(([target, title, articles]) => `
     <section class="digest">
       <header><h3>${title}</h3><button data-open="${target}">전체 보기 <span aria-hidden="true">→</span></button></header>
       ${groupedNewsArticles(articles.slice(0, 4), 'h4') || '<p>수집된 항목 없음</p>'}
@@ -2920,8 +2962,33 @@ $('#priority-inspector').addEventListener('click', (event) => {
   detailsAction(event, priorities.find((item) => item.id === prioritySelection));
 });
 
+function weeklyRecap() {
+  const history = data.history || [];
+  const count = (type) => new Set(history.filter((event) => event.type === type).map((event) => event.id)).size;
+  const kevItems = data.cves.filter((item) => item.kev === true);
+  const overdue = kevItems.filter((item) => kevDueDays(item) !== null && kevDueDays(item) < 0).length;
+  const dueSoon = kevItems.filter((item) => kevDueDays(item) !== null && kevDueDays(item) >= 0 && kevDueDays(item) <= 7).length;
+  const areas = new Map();
+  for (const item of data.cves) for (const area of impactAreas(item)) areas.set(area, (areas.get(area) || 0) + 1);
+  const topAreas = [...areas].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([area, n]) => `${impactLabels[area]} ${n}`).join(', ');
+  const delayed = Object.entries(data.sources || {}).filter(([, status]) => status.state !== 'ok').map(([name]) => name);
+  return {
+    title:'지난 7일 요약',
+    meta:'Security Insight가 수집한 변경 이력 기준 (실제 공개·등재 수와 다를 수 있음)',
+    url:'',
+    lines:[
+      `KEV 신규 등재 ${count('kev')}건 · 신규 공개 ${count('published')}건 · 패치·완화 정보 변경 ${count('remediation')}건`,
+      `목록의 KEV ${kevItems.length}건 중 CISA 기한 지남 ${overdue}건 · 7일 내 기한 ${dueSoon}건 · 랜섬웨어 악용 ${kevItems.filter((item) => item.kevRansomware).length}건`,
+      ...(topAreas ? [`영향 영역 상위: ${topAreas}`] : []),
+      ...upcomingPatchDays(kstToday(), 14).map((day) => `${day.date} ${day.vendor} ${day.name}`),
+      ...(delayed.length ? [`수집 미완료 출처: ${delayed.join(', ')} (수치가 실제보다 적을 수 있음)`] : []),
+    ],
+  };
+}
+
 function buildMail() {
   const sections = [];
+  if (page === 'home') sections.push(['이번 주 현황', [weeklyRecap()]]);
   const cves = page === 'home' ? priorities : page === 'cve' ? (selected ? [selected] : rowsForFilters()) : [];
   if (cves.length) sections.push(['우선 확인할 CVE', cves.map((item) => ({
     title: `${item.id} · ${item.title}`,

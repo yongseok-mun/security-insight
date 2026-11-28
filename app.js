@@ -31,6 +31,18 @@ const date = (value) => value ? `${dateFormat.format(new Date(value))} KST` : '�
 const cvss = (item) => Number.isFinite(item.cvss) ? item.cvss.toFixed(1) : '—';
 const epss = (item) => item.epss ? `${item.epss.score}%` : '—';
 const kev = (item) => item.kev === true ? '등재' : item.kev === false ? '미등재' : '미확인';
+const kstToday = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Seoul', year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
+// Days until the CISA remediation deadline (negative when overdue); null when CISA gave none.
+const kevDueDays = (item) => item.kev === true && /^\d{4}-\d{2}-\d{2}$/.test(item.kevDue || '')
+  ? Math.round((Date.parse(item.kevDue) - Date.parse(kstToday())) / 86400000) : null;
+const kevDueLabel = (days) => days < 0 ? `기한 ${-days}일 지남` : days === 0 ? '오늘 기한' : `기한 D-${days}`;
+function kevBadges(item) {
+  if (item.kev !== true) return '';
+  const days = kevDueDays(item);
+  return '<span class="pill kev">KEV</span>'
+    + (item.kevRansomware ? '<span class="pill kev">랜섬웨어 악용</span>' : '')
+    + (days !== null && days <= 7 ? `<span class="pill ${days < 0 ? 'kev' : 'high'}">${kevDueLabel(days)}</span>` : '');
+}
 const labels = {home:'보안 브리핑', news:'보안 뉴스', issues:'핵심 이슈', korea:'국내 동향', cve:'주요취약점공지', dark:'다크웹 보도'};
 const comparePriority = (a, b) => Number(b.kev === true) - Number(a.kev === true)
   || (b.cvss ?? -1) - (a.cvss ?? -1) || (b.epss?.score ?? -1) - (a.epss?.score ?? -1)
@@ -274,7 +286,8 @@ function rowsForFilters() {
   const rows = data.cves.filter(include);
   const results = rows.length || query !== archiveQuery ? rows : archiveResults.filter(include);
   if (view === 'epss') return results.sort((a, b) => b.epss.score - a.epss.score || newest(a, b));
-  if (view === 'kev') return results.sort((a, b) => (b.kevDate || '').localeCompare(a.kevDate || '') || newest(a, b));
+  if (view === 'kev') return results.sort((a, b) => (kevDueDays(a) ?? Infinity) - (kevDueDays(b) ?? Infinity)
+    || (b.kevDate || '').localeCompare(a.kevDate || '') || newest(a, b));
   return results.sort(newest);
 }
 
@@ -348,6 +361,7 @@ function briefingPriority(snapshot, isWatched = watched) {
     const rank = newKev ? 0 : watchChange ? 1 : spotlight ? 2 : watchedProduct && network ? 3 : 4;
     const reasons = [
       newKev ? `최근 KEV 등재 (${item.kevDate.slice(5, 10).replace('-', '.')})` : '',
+      item.kev === true && item.kevRansomware ? '랜섬웨어 악용 확인' : '',
       newHighRisk ? `신규 공개 고위험 (${publicationDate(item.published)})` : '',
       reach ? `범용 구성요소 · ${reach}` : '',
       covered ? [coverage.official ? '공공기관 공지' : '', `최근 보도 ${coverage.publishers}개 매체`].filter(Boolean).join(' · ') : '',
@@ -426,7 +440,7 @@ function renderPriority() {
         <span class="priority-line priority-check"><b>첫 점검</b> ${escape(firstAssetCheck(entry))}</span>
       </span>
       <span class="cve-meta">
-        ${entry.kev === true ? '<span class="pill kev">KEV</span>' : ''}
+        ${kevBadges(entry)}
         <span class="pill">CVSS ${Number.isFinite(entry.cvss) ? cvss(entry) : '미확인'}</span>
         <span class="pill">EPSS ${entry.epss ? epss(entry) : '미확인'}${entry.epssStatus === 'stale' ? ' · 이전' : ''}</span>
       </span>
@@ -461,6 +475,12 @@ function updateClock(stamp) {
     $('#countdown').textContent = seconds
       ? parts.map((part) => String(part).padStart(2, '0')).join(':')
       : '갱신 대기';
+    // collection runs every 2 hours; a snapshot older than 4 hours means runs are failing or stopped
+    const hours = Math.floor((Date.now() - collected) / 3600000);
+    const staleAlert = $('#stale-alert');
+    staleAlert.hidden = hours < 4;
+    const message = `데이터가 ${hours}시간째 갱신되지 않았습니다. 최근 공개·KEV 등재 CVE가 빠져 있을 수 있습니다. 마지막 게시 ${date(collected)}`;
+    if (!staleAlert.hidden && staleAlert.textContent !== message) staleAlert.textContent = message;
   };
   tick();
   clockTimer = setInterval(tick, 1000);
@@ -516,7 +536,7 @@ function renderRows() {
           ${sourceMatch ? `<span class="pill">${escape(sourceMatch)}</span>` : ''}
           ${archiveResults.includes(item) ? '<span class="pill">보관 자료</span>' : ''}
           <span class="pill ${severity}">CVSS ${Number.isFinite(item.cvss) ? cvss(item) : '미확인'}</span>
-          ${item.kev === true ? '<span class="pill kev">KEV</span>' : ''}
+          ${kevBadges(item)}
           ${item.fixes.length ? '<span class="pill fix">수정 버전</span>' : ''}
           ${reviewState(item) !== 'unreviewed' ? reviewBadge(item) : ''}
           ${view === 'epss' ? `<span class="pill">EPSS ${epss(item)}</span>` : ''}
@@ -551,7 +571,8 @@ function evidence(item) {
     ['FIRST EPSS', `https://api.first.org/data/v1/epss?cve=${encodeURIComponent(item.id)}`,
       item.epss ? `점수 기준일 ${item.epss.date} · 향후 30일 악용 가능성 추정치` : '수집된 점수 없음'],
     ['CISA KEV', `https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=${encodeURIComponent(item.id)}`,
-      item.kevDate ? `등재일 ${item.kevDate}` : `카탈로그 상태 ${kev(item)}`],
+      item.kevDate ? [`등재일 ${item.kevDate}`, item.kevDue ? `조치 기한 ${item.kevDue}` : '',
+        item.kevRansomware ? '랜섬웨어 캠페인 악용 확인' : ''].filter(Boolean).join(' · ') : `카탈로그 상태 ${kev(item)}`],
   ];
   return sources.filter(([name]) => name !== 'cve.now' || item.origin !== 'CISA KEV').map(([name, address, note]) => `<details><summary>${icon('doc')}${name}</summary><p>${escape(note)} · ${link(address, '출처 열기')}</p></details>`).join('')
     + [...new Set([...(item.cna?.references || []), ...item.references])].map((address) => `<p class="evidence-link">${link(address, '벤더 공지·패치')}</p>`).join('')
@@ -1757,7 +1778,7 @@ function renderInspector(panel = $('#inspector'), item = selected) {
     ${actionSummary(item)}
     <div class="metrics inspector-metrics">
       <div>CVSS ${item.cvssVersion ? `v${escape(item.cvssVersion)}` : ''}<strong>${Number.isFinite(item.cvss) ? cvss(item) : '미확인'}</strong></div>
-      <div>EPSS<strong>${item.epss ? epss(item) : '미확인'}</strong></div><div>KEV<strong>${kev(item)}</strong></div>
+      <div>EPSS<strong>${item.epss ? epss(item) : '미확인'}</strong></div><div>KEV<strong>${kev(item)}${kevDueDays(item) !== null ? ` · ${kevDueLabel(kevDueDays(item))}` : ''}</strong></div>
     </div>
     ${installedVersionCheck(item)}
     ${debianPackageCheck(item)}
@@ -1940,9 +1961,7 @@ function myWorkRows(items, reviews, drafts, today) {
 }
 
 function myWork() {
-  const today = new Intl.DateTimeFormat('en-CA', {
-    timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',
-  }).format(new Date());
+  const today = kstToday();
   const rows = myWorkRows(data.cves, preferences.reviews, storedAdvisoryDrafts(), today);
   if (!rows.length) return ''; // nothing saved yet: don't reserve space on the briefing
   const groups = [
@@ -2325,7 +2344,8 @@ function advisoryText(item, {comparison, version, translations = new Map()} = {}
     `- 심각도: ${Number.isFinite(item.cvss) ? `CVSS ${item.cvssVersion ? `v${item.cvssVersion} ` : ''}${cvss(item)}` : 'CVSS 점수 미확인'}`,
     ...(vulnerableImpacts ? [`- 악용 성공 시 영향(CVSS): ${vulnerableImpacts}`] : []),
     ...(subsequentImpacts ? [`- 후속 시스템 영향(CVSS): ${subsequentImpacts}`] : []),
-    `- 실제 악용 근거: ${item.kev === true ? 'CISA KEV 등재' : '이 공지에서 확인된 KEV 등재 근거 없음'}`,
+    `- 실제 악용 근거: ${item.kev === true ? ['CISA KEV 등재', item.kevDue ? `조치 기한 ${item.kevDue}` : '',
+      item.kevRansomware ? '랜섬웨어 캠페인 악용 확인' : ''].filter(Boolean).join(' · ') : '이 공지에서 확인된 KEV 등재 근거 없음'}`,
     ...(item.epss && item.epssStatus !== 'stale' ? [`- EPSS: ${epss(item)}${item.epss.date ? ` (${item.epss.date} 기준)` : ''} · 30일 내 악용 확률 추정치`] : []),
     '',
     '3. 영향 범위(버전 및 전제조건)',
@@ -3067,13 +3087,18 @@ $('#email-form').addEventListener('submit', (event) => {
   downloadBlob(new Blob([message], {type:'message/rfc822'}), cveMailContext ? `${cveMailContext.item.id}.eml` : 'security-insight.eml');
 });
 
+function ago(stamp) {
+  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(stamp)) / 60000));
+  return minutes < 60 ? `${minutes}분 전` : minutes < 2880 ? `${Math.floor(minutes / 60)}시간 전` : `${Math.floor(minutes / 1440)}일 전`;
+}
+
 function showSourceStatus() {
   const states = {ok:'수집', stale:'이전 데이터', unavailable:'수집 실패', partial:'부분 수집'};
   const entries = Object.entries(data.sources);
   const count = (status) => Number.isInteger(status.expected)
     ? `${status.count}/${status.expected}건` : `${status.count}건`;
   $('#source-status-list').innerHTML = entries.map(([name, status]) =>
-    `<li>${escape(name)} <span>${escape(states[status.state] || '미확인')} · ${escape(count(status))}${status.at ? ` · ${escape(date(status.at))}` : ''}</span></li>`).join('');
+    `<li>${escape(name)} <span>${escape(states[status.state] || '미확인')} · ${escape(count(status))}${status.at ? ` · ${escape(date(status.at))} (${escape(ago(status.at))})` : ''}</span></li>`).join('');
   const alert = $('#source-alert');
   const delayed = entries.filter(([, status]) => status.state !== 'ok');
   alert.hidden = delayed.length === 0;

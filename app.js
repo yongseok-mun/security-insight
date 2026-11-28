@@ -213,7 +213,7 @@ const impactLabels = {
   'network-service': 'DNS·메일·통신 서비스',
   'unclassified': '미분류',
 };
-const impactEvidenceLabels = {cna:'CNA 영향 제품', nvd:'NVD 취약 제품', advisory:'공식 공지 제품명', product:'게시본 제품명', 'nvd-cpe':'NVD 운영체제 유형', title:'제목의 제품명'};
+const impactEvidenceLabels = {cna:'CNA 영향 제품', nvd:'NVD 취약 제품', advisory:'공식 공지 제품명', product:'게시본 제품명', 'nvd-cpe':'NVD 운영체제 유형', title:'제목의 제품명', description:'설명의 제품 유형'};
 let impactFilter = '';
 
 function impactAreas(item) {

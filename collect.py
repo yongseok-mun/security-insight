@@ -739,20 +739,26 @@ def apply_official_patches(item, old, news):
 
 # Match named product families conservatively. Unrecognized products stay unclassified.
 IMPACT_RULES = tuple((area, re.compile(pattern, re.I)) for area, pattern in (
-    ('kernel', r'\b(?:linux kernel|windows kernel|freebsd kernel|xnu kernel|kernel driver|kernel module)\b'),
-    ('appliance', r'\b(?:fortios|fortigate|pan os|globalprotect|big ip|netscaler|citrix adc|junos|ios xe|ios xr|asa software|secure firewall|sonicos|pulse connect secure|ivanti connect secure|ivanti policy secure|sophos firewall|routeros|watchguard firebox|edgeos|draytek vigor|barracuda email security gateway|email security gateway esg|check point gaia|checkpoint gaia|pfsense|opnsense|cisco firepower|arubaos|airwave|fortimanager|fortianalyzer)\b'),
+    ('kernel', r'\b(?:linux kernel|windows kernel|freebsd kernel|xnu kernel|kernel driver|kernel module|winfsp)\b'),
+    ('appliance', r'\b(?:fortios|fortigate|pan os|globalprotect|big ip|netscaler|citrix adc|junos|ios xe|ios xr|asa software|secure firewall|sonicos|pulse connect secure|ivanti connect secure|ivanti policy secure|sophos firewall|routeros|watchguard firebox|edgeos|draytek vigor|barracuda email security gateway|email security gateway esg|check point gaia|checkpoint gaia|pfsense|opnsense|cisco firepower|arubaos|airwave|fortimanager|fortianalyzer|d link dir|dir x?\d{3,4}|trendnet tew|tew \d{3}|tp link|netgear|zyxel|tenda|totolink|panabit|secure connect gateway)\b'),
     ('web-service', r'\b(?:nginx|openresty|apache http server|apache httpd|http server|httpd|tomcat|jetty|iis|internet information services|haproxy|envoy proxy|traefik|weblogic|websphere|wildfly|jboss eap|undertow|lighttpd|caddy server)\b'),
-    ('web-app', r'\b(?:wordpress|pencidesign soledad|penci design soledad|drupal|joomla|magento|mediawiki|confluence|jira|sharepoint|roundcube|grafana|nextcloud|moodle|zabbix|phpmyadmin|keycloak)\b'),
-    ('development', r'\b(?:gitlab|jenkins|gitea|forgejo|github enterprise server|teamcity|atlassian bamboo|azure devops|visual studio code|visual studio|jetbrains intellij idea|eclipse ide|sonarqube|apache maven)\b'),
+    ('web-app', r'\b(?:wordpress|pencidesign soledad|penci design soledad|drupal|joomla|magento|mediawiki|confluence|jira|sharepoint|roundcube|grafana|nextcloud|moodle|zabbix|phpmyadmin|keycloak|woocommerce|gutenberg|umbraco|typicms|geoserver|ruoyi|dcat admin|eladmin|listmonk|zitadel|typebot|management system|cms)\b'),
+    ('development', r'\b(?:gitlab|jenkins|gitea|forgejo|github enterprise server|teamcity|atlassian bamboo|azure devops|visual studio code|visual studio|jetbrains intellij idea|eclipse ide|sonarqube|apache maven|kestra|mcp|mcp server)\b'),
     ('endpoint', r'\b(?:microsoft office|microsoft 365 apps|microsoft outlook|adobe acrobat|acrobat reader|adobe photoshop|chromium|google chrome|microsoft edge|mozilla firefox|mozilla thunderbird|apple safari|webkit|libreoffice|remote desktop client|notepad plus plus|7 zip|winrar)\b'),
-    ('industrial', r'\b(?:scada|simatic|wincc|tia portal|factorytalk|codesys|ignition scada|modicon|ecostruxure|studio 5000|control logix)\b'),
-    ('network-service', r'\b(?:webtop media transcoder|unrealircd|inspircd|cisco broadworks|asterisk pbx|freeswitch|postfix|exim|dovecot|sendmail|powerdns|bind 9|unbound dns|exchange server|zimbra collaboration)\b'),
+    ('industrial', r'\b(?:scada|simatic|wincc|tia portal|factorytalk|codesys|ignition scada|modicon|ecostruxure|studio 5000|control logix|danfoss ak sm|ak sm ?8\w*)\b'),
+    ('network-service', r'\b(?:webtop media transcoder|unrealircd|inspircd|cisco broadworks|asterisk pbx|freeswitch|postfix|exim|dovecot|sendmail|powerdns|bind 9|unbound dns|exchange server|zimbra collaboration|micollab|mailassure|spamexperts|wing ftp server|c icap|open5gs|free5gc|oai cn5g \w+)\b'),
     ('database', r'\b(?:postgresql|mysql|mariadb|oracle database|sql server|mongodb|redis|valkey|elasticsearch|opensearch|sqlite|cassandra|kafka|rabbitmq)\b'),
     ('cloud-virtualization', r'\b(?:kubernetes|kubelet|containerd|cri o|docker|runc|esxi|vcenter|vsphere|hyper v|qemu|xen|openshift|openstack|proxmox|gpustack|rancher|nomad|harbor registry|amazon eks|azure kubernetes service)\b'),
     ('system', r'\b(?:openssh|openssh server|systemd|polkit|sudo|shadow utils|linux pam|winlogon|windows (?:print spooler|server|10|11)|ubuntu linux|debian linux|red hat enterprise linux|active directory|samba|glibc|gnutls)\b'),
-    ('library-runtime', r'\b(?:openssl|libssl|libcurl|curl|libxml2|libpng|libssh|log4j|spring framework|node js|openjdk|java runtime|python runtime|zlib|xz utils|php runtime|dotnet runtime|net runtime)\b'),
+    ('library-runtime', r'\b(?:openssl|libssl|libcurl|curl|libxml2|libpng|libssh|log4j|spring framework|node js|openjdk|java runtime|python runtime|zlib|xz utils|php runtime|dotnet runtime|net runtime|ffmpeg|gpac|mediainfolib|picomatch|pdfparser|gammu|lib(?!rary|re)[a-z0-9]{2,})\b'),
 ))
 
+
+# Last resort when no product name matched: platform wording in the title or description.
+IMPACT_DESCRIPTION_RULES = tuple((area, re.compile(pattern, re.I)) for area, pattern in (
+    ('web-app', r'\b(?:wordpress|woocommerce) (?:plugin|theme)\b|\bplugin for wordpress\b|\bwordpress (?:\w+ ){0,3}(?:plugin|theme)\b'),
+    ('appliance', r'\b(?:wireless |wi-fi |home )?router\b'),
+))
 
 # KEV labels these entries "Multiple Products"; vendor advisories identify the product family.
 IMPACT_ADVISORY_OVERRIDES = {
@@ -802,6 +808,10 @@ def classify_impact(item):
         elif not (item.get('product') or '').strip():
             if area := match_product(item.get('title'), title=True):
                 areas[area] = 'title'
+    if not areas:
+        text = ' '.join(filter(None, (item.get('title'), item.get('descriptionEn') or item.get('description'))))
+        if area := next((area for area, rule in IMPACT_DESCRIPTION_RULES if rule.search(text)), None):
+            areas[area] = 'description'
     if not areas:
         return dict(primary='unclassified', areas=[], evidence={})
     result = dict(primary=next(iter(areas)), areas=list(areas), evidence=areas)

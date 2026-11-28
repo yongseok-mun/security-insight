@@ -256,6 +256,8 @@ function updateImpactOptions(records) {
     const area = button.dataset.impactArea;
     button.setAttribute('aria-pressed', String(area === impactFilter));
     button.lastElementChild.textContent = counts.get(area) || 0;
+    // keep "all" and the active filter visible so the user can always clear it
+    button.hidden = area !== '' && area !== impactFilter && !counts.get(area);
   }
 }
 
@@ -1801,6 +1803,9 @@ function showPage(name) {
     if (button.dataset.page === page) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   });
+  const tab = document.querySelector(`nav [data-page="${page}"]`);
+  // scroll only the nav sideways; scrollIntoView would also jump the page vertically
+  if (tab) tab.parentElement.scrollLeft = tab.offsetLeft - tab.parentElement.offsetLeft - 15;
   if (page === 'home') renderOverview();
   else if (page !== 'cve') renderFeed();
   const section = $(page === 'home' ? '#overview' : page === 'cve' ? '#cve-view' : '#feed');
@@ -1859,6 +1864,7 @@ document.addEventListener('error', (event) => {
 
 function overviewHistory() {
   const history = data.history || [];
+  if (!history.length) return '<section class="digest digest-cve recent-changes"><h3>최근 7일 변경 이력</h3><p class="feed-note">KEV 등재·패치 정보 변경·신규 공개 기록이 없습니다.</p></section>';
   const groups = ['kev', 'remediation', 'published'].map((type) => {
     const events = history.filter((event) => event.type === type);
     return `<details class="history-group" ${type === 'kev' ? 'open' : ''}>
@@ -1938,6 +1944,7 @@ function myWork() {
     timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',
   }).format(new Date());
   const rows = myWorkRows(data.cves, preferences.reviews, storedAdvisoryDrafts(), today);
+  if (!rows.length) return ''; // nothing saved yet: don't reserve space on the briefing
   const groups = [
     ['active', '진행 중', rows.filter(({state}) => state !== 'done')],
     ['recheck', '재검토', rows.filter(({state}) => state === 'recheck')],

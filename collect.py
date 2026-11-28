@@ -411,6 +411,8 @@ def normalize(item, record, kev, probability, news):
                 cvssVersion=version, vector=vector,
                 epss=probability.get(cve_id), kev=cve_id in kev if kev else (True if item.get('kev') else None),
                 kevDate=kev_item.get('dateAdded') if kev_item else None,
+                kevDue=kev_item.get('dueDate') if kev_item else None,
+                kevRansomware=kev_item.get('knownRansomwareCampaignUse') == 'Known' if kev_item else None,
                 descriptionEn=descriptions.get('en'), descriptionKo=descriptions.get('ko'),
                 descriptionEnSource='NVD' if descriptions.get('en') else None,
                 nvdConfigurations=record.get('configurations', []),
@@ -548,7 +550,7 @@ def merge_record(item, old, nvd, kev, probability, news, statuses):
     if statuses['CISA KEV']['state'] == 'ok':
         stamps['CISA KEV'] = statuses['CISA KEV']['at']
     elif old.get('kev') is not None:
-        for key in ('kev', 'kevDate', 'requiredAction'):
+        for key in ('kev', 'kevDate', 'kevDue', 'kevRansomware', 'requiredAction'):
             current[key] = old.get(key)
     epss_ok = statuses['FIRST EPSS']['state'] == 'ok'
     if current['epss']:

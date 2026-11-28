@@ -66,6 +66,15 @@ jobs:
           cp debian-packages.json .feed-cache/debian-packages.json
           cp cve-archive.json .feed-cache/cve-archive.json
           cp index.html style.css app.js data.json debian-packages.json cve-archive.json _site/
+      - name: Send Teams alerts
+        # Never fail the deploy over alerts; unsent alerts are retried on the next run.
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          WATCH_PRODUCTS: ${{ secrets.WATCH_PRODUCTS }}
+          DASHBOARD_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: python3 alerts.py
       - uses: actions/cache/save@v4
         with:
           path: .feed-cache

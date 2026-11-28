@@ -1132,6 +1132,14 @@ def collect():
     write_archive_temp = write_archive.with_suffix('.tmp')
     write_archive_temp.write_text(json.dumps(archive, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
     write_archive_temp.replace(write_archive)
+    if statuses['CISA KEV']['state'] == 'ok':
+        # Full validated catalog for alerts.py; KEV data is public, but this file is not published to Pages.
+        fields = ('vendorProject', 'product', 'vulnerabilityName', 'dateAdded', 'dueDate', 'knownRansomwareCampaignUse')
+        catalog = ROOT / 'kev-catalog.json'
+        catalog_temp = catalog.with_suffix('.tmp')
+        catalog_temp.write_text(json.dumps({cve_id: {key: row.get(key) for key in fields} for cve_id, row in kev.items()},
+                                           ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
+        catalog_temp.replace(catalog)
     blocked = sorted(name for name, status in statuses.items() if status['state'] != 'ok')
     completed_at = dt.datetime.now(dt.timezone.utc).isoformat()
     snapshot = dict(

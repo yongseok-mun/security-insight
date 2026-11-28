@@ -75,9 +75,10 @@ select { width: min(145px, 100%); padding-inline: 6px; }
 .cve-description small { display: block; color: var(--muted); margin-top: 2px; font-size: 12px; }
 .cve-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; max-width: 250px; }
 .pill { display: inline-block; font-size: 11px; line-height: 1.4; font-weight: 600; padding: 2px 5px; border: 1px solid #48434f; border-radius: 4px; color: var(--muted); white-space: nowrap; }
-.pill.critical { color: #dfb1ff; border-color: #67467a; }
-.pill.high, .pill.kev { color: #ff9cad; border-color: #774451; }
-.pill.medium { color: #ffc291; border-color: #724e35; }
+.pill.critical { color: #fff; background: #7a3fa0; border-color: #a066c6; }
+.pill.kev { color: #fff; background: #b0304a; border-color: #d65470; }
+.pill.high { color: #ff9cad; background: #3a1f27; border-color: #8a4a5a; }
+.pill.medium { color: #ffc291; background: #33261c; border-color: #724e35; }
 .pill.fix { color: #a4e2be; border-color: #3d654f; }
 #count, .empty { padding: 12px 3px; color: var(--muted); font-size: 12px; }
 .inspector { padding: 15px; margin: 2px 0 12px; border-left: 2px solid #82556b; background: var(--surface); }
@@ -107,7 +108,7 @@ details p, .evidence-link { margin: 3px 0 8px; color: var(--muted); font-size: 1
 .overview-cve small { font-family: var(--mono); }
 .overview-cve:hover { background: var(--surface); }
 .overview-cve span:last-child { color: var(--muted); }
-.feed-filter { display: flex; align-items: center; gap: 8px; }
+.feed-filter { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .source-status { margin-top: 20px; }
 dialog { width: min(650px, calc(100% - 24px)); padding: 20px; border: 1px solid #55505d; border-radius: 8px; background: var(--surface); color: var(--text); }
 dialog::backdrop { background: #000b; }
@@ -118,7 +119,7 @@ dialog code { overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .header-content, main { width: min(100% - 30px, 1060px); }
   .header-content { display: block; padding-top: 10px; }
-  nav { flex-wrap: wrap; column-gap: 12px; }
+  nav { overflow-x: auto; scrollbar-width: none; column-gap: 12px; margin-inline: -15px; padding-inline: 15px; }
   nav button { font-size: 12px; min-height: 42px; }
   main { padding-top: 20px; }
   .priority-content { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }

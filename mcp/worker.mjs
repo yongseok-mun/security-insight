@@ -136,6 +136,32 @@ async function handle(request, env) {
   return json({ error: '경로를 찾을 수 없습니다.' }, 404);
 }
 
+const SNAPSHOT_URL = 'https://yongseok-mun.github.io/security-insight/data.json';
+const HOUR = 3600000;
+
+// Hourly cron outside GitHub Actions, so it still fires when collection runs stop entirely.
+// Stateless dedupe: alert only in the first hour after the snapshot turns 4h and 24h old.
+export async function watchdog(scheduledTime, env) {
+  if (!env.TEAMS_WEBHOOK_URL) return null;
+  let text;
+  try {
+    const response = await fetch(SNAPSHOT_URL, { cf: { cacheTtl: 0 }, signal: AbortSignal.timeout(10000), redirect: 'error' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const updatedAt = Date.parse((await response.json()).updatedAt);
+    if (!Number.isFinite(updatedAt)) throw new Error('updatedAt missing');
+    const hours = (scheduledTime - updatedAt) / HOUR;
+    if (!((hours >= 4 && hours < 5) || (hours >= 24 && hours < 25))) return null;
+    text = `Security Insight 데이터가 ${Math.floor(hours)}시간째 갱신되지 않았습니다. GitHub Actions 수집 실행을 확인하세요.`;
+  } catch (error) {
+    if (new Date(scheduledTime).getUTCHours() % 6) return null; // at most every 6 hours while unreachable
+    text = `Security Insight 공개 데이터를 불러오지 못했습니다 (${error.message}). GitHub Pages 배포를 확인하세요.`;
+  }
+  await fetch(env.TEAMS_WEBHOOK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'message', attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive',
+      content: { type: 'AdaptiveCard', version: '1.4', body: [{ type: 'TextBlock', wrap: true, weight: 'Bolder', text }] } }] }) });
+  return text;
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -143,5 +169,8 @@ export default {
     } catch {
       return json({ error: '서비스 요청을 처리할 수 없습니다.' }, 500);
     }
+  },
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(watchdog(controller.scheduledTime, env));
   },
 };

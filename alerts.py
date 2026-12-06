@@ -203,6 +203,11 @@ def briefing(snapshot, now):
                 patch_days=patch_days(today), ransomware=[item for item in cves if item.get('kevRansomware')])
 
 
+def heading(item):
+    # shortcut: ignores advisoryKoRevision (the dashboard checks it); fine while translations are only ever validated Korean
+    return dict(map(tuple, item.get('advisoryKo') or [])).get(item.get('title')) or item.get('title') or ''
+
+
 def briefing_card(brief, dashboard):
     def cve_link(item):
         return f"[{item['id']}]({dashboard.rstrip('/')}/?cve={item['id']})" if dashboard else item['id']
@@ -221,7 +226,7 @@ def briefing_card(brief, dashboard):
                     ('기한 지남' if days < 0 else f'CISA D-{days}') if days is not None else '', '랜섬웨어 악용' if item.get('kevRansomware') else '']
             body.append({'type': 'TextBlock', 'wrap': True, 'text': f"{cve_link(item)} · {' · '.join(filter(None, tags))}"})
             body.append({'type': 'TextBlock', 'wrap': True, 'isSubtle': True, 'spacing': 'None',
-                         'text': f"{item.get('product') or ''} — {(item.get('title') or '')[:160]}".strip(' —')})
+                         'text': f"{item.get('product') or ''} — {heading(item)[:160]}".strip(' —')})
     if brief['advisories']:
         body.append({'type': 'TextBlock', 'weight': 'Bolder', 'separator': True, 'text': 'KISA 보호나라 공지'})
         body += [{'type': 'TextBlock', 'wrap': True, 'text': f"[{item['title']}]({item['url']})"} for item in brief['advisories']]

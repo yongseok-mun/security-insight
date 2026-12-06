@@ -65,7 +65,7 @@ jobs:
           cp data.json .feed-cache/data.json
           cp debian-packages.json .feed-cache/debian-packages.json
           cp cve-archive.json .feed-cache/cve-archive.json
-          cp index.html style.css app.js data.json debian-packages.json cve-archive.json _site/
+          cp index.html style.css lib.js app.js data.json debian-packages.json cve-archive.json _site/
       - name: Send Teams alerts
         # Never fail the deploy over alerts; unsent alerts are retried on the next run.
         continue-on-error: true

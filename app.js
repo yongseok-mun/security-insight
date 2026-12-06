@@ -31,11 +31,6 @@ const date = (value) => value ? `${dateFormat.format(new Date(value))} KST` : '�
 const cvss = (item) => Number.isFinite(item.cvss) ? item.cvss.toFixed(1) : '—';
 const epss = (item) => item.epss ? `${item.epss.score}%` : '—';
 const kev = (item) => item.kev === true ? '등재' : item.kev === false ? '미등재' : '미확인';
-const kstToday = () => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Seoul', year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
-// Days until the CISA remediation deadline (negative when overdue); null when CISA gave none.
-const kevDueDays = (item) => item.kev === true && /^\d{4}-\d{2}-\d{2}$/.test(item.kevDue || '')
-  ? Math.round((Date.parse(item.kevDue) - Date.parse(kstToday())) / 86400000) : null;
-const kevDueLabel = (days) => days < 0 ? `기한 ${-days}일 지남` : days === 0 ? '오늘 기한' : `기한 D-${days}`;
 function kevBadges(item) {
   if (item.kev !== true) return '';
   const days = kevDueDays(item);
@@ -392,8 +387,11 @@ function briefingPriority(snapshot, isWatched = watched) {
   return ranked.filter((entry) => top.includes(entry));
 }
 
+// Collector-validated machine translation of the English title, when the published revision matches.
+const koreanTitle = (item) => item.titleKo || publishedAdvisoryTranslations(item).find(([source]) => source === item.title)?.[1];
+
 function cveHeading(item) {
-  const title = item.titleKo || item.title || item.id;
+  const title = koreanTitle(item) || item.title || item.id;
   const alias = briefingConditions[item.id]?.alias;
   return alias && !title.toLowerCase().includes(alias.toLowerCase()) ? `${alias} · ${title}` : title;
 }
@@ -1763,6 +1761,7 @@ function renderInspector(panel = $('#inspector'), item = selected) {
       ${panel.id === 'inspector' ? '<button type="button" class="outline inspector-close" data-close-inspector>상세 닫기</button>' : ''}
     </div>
     <h2 tabindex="-1">${escape(cveHeading(item))}</h2>
+    ${koreanTitle(item) && !item.titleKo ? `<p class="feed-note" lang="en">원문: ${escape(item.title)}</p>` : ''}
     <div class="impact-summary" aria-label="영향 영역">
       ${(areas.length ? areas : ['unclassified']).map((area) => {
         const source = impactEvidenceLabels[item.impactArea?.evidence?.[area]];
@@ -2006,37 +2005,6 @@ function myWork() {
     ${visible.length ? visible.slice(0, 6).map(render).join('') : '<p class="feed-note">이 상태에 해당하는 저장 작업이 없습니다.</p>'}
     ${visible.length > 6 ? `<details><summary>나머지 ${visible.length - 6}건</summary>${visible.slice(6).map(render).join('')}</details>` : ''}
   </section>`;
-}
-
-// Vendor scheduled security releases, from each vendor's published cadence rule (dates in the vendor's local time).
-const patchSchedules = [
-  {vendor:'Microsoft', name:'패치 화요일', months:null, week:2, weekday:2, note:'미국 태평양 시간 오전 10시 · 한국 시간 수요일 새벽',
-    url:'https://msrc.microsoft.com/update-guide/releaseNote'},
-  {vendor:'SAP', name:'Security Patch Day', months:null, week:2, weekday:2, note:'매월 둘째 화요일',
-    url:'https://support.sap.com/en/my-support/knowledge-base/security-notes-news.html'},
-  {vendor:'Oracle', name:'Critical Patch Update', months:[0, 3, 6, 9], week:3, weekday:2, note:'1·4·7·10월 셋째 화요일',
-    url:'https://www.oracle.com/security-alerts/'},
-];
-
-function nthWeekday(year, month, week, weekday) {
-  const first = new Date(Date.UTC(year, month, 1)).getUTCDay();
-  return new Date(Date.UTC(year, month, 1 + (weekday - first + 7) % 7 + (week - 1) * 7));
-}
-
-function upcomingPatchDays(today = kstToday(), horizon = 45) {
-  const start = Date.parse(today);
-  const [year, month] = today.split('-').map(Number);
-  const days = [];
-  for (const schedule of patchSchedules) {
-    for (let offset = 0; offset < 4; offset++) {
-      const target = new Date(Date.UTC(year, month - 1 + offset, 1));
-      if (schedule.months && !schedule.months.includes(target.getUTCMonth())) continue;
-      const day = nthWeekday(target.getUTCFullYear(), target.getUTCMonth(), schedule.week, schedule.weekday);
-      const diff = Math.round((day - start) / 86400000);
-      if (diff >= 0 && diff <= horizon) { days.push({...schedule, date:day.toISOString().slice(0, 10), diff}); break; }
-    }
-  }
-  return days.sort((a, b) => a.diff - b.diff || a.vendor.localeCompare(b.vendor));
 }
 
 function patchCalendar() {
@@ -3009,6 +2977,7 @@ function mailCve(item, since = 0) {
     meta,
     url: cveUrl(item.id),
     lines: [
+      ...(koreanTitle(item) && !item.titleKo ? [`원문: ${item.title}`] : []),
       ...(reason ? [`선정 이유: ${reason}`] : []),
       `첫 점검: ${firstAssetCheck(item)}`,
       fixes.length ? `패치 기준: ${fixes.join(', ')}` : '패치 기준: 공식 공지에서 확인 필요',

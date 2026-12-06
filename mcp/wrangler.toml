@@ -9,3 +9,6 @@ class_name = "KeyStore"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["KeyStore"]
+
+[triggers]
+crons = ["30 * * * *"]

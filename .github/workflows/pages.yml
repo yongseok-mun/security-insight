@@ -7,6 +7,8 @@ on:
     - cron: '17 */2 * * *'
     # Extra refresh before the 08:00 Korea time briefing.
     - cron: '17 21 * * *'
+    # 07:35 KST: run only if the published morning snapshot is not ready.
+    - cron: '35 22 * * *'
   workflow_dispatch:
 
 permissions:
@@ -15,9 +17,30 @@ permissions:
 concurrency:
   group: security-insight-pages
   cancel-in-progress: false
+  queue: max
 
 jobs:
+  morning-preflight:
+    if: ${{ github.event_name == 'schedule' && github.event.schedule == '35 22 * * *' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      refresh: ${{ steps.check.outputs.refresh }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the published snapshot
+        id: check
+        env:
+          SNAPSHOT_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data.json
+        run: python3 briefing_refresh.py preflight "$SNAPSHOT_URL"
+
   build:
+    needs: morning-preflight
+    if: >-
+      ${{ !cancelled() &&
+          (needs.morning-preflight.result == 'skipped' ||
+           (needs.morning-preflight.result == 'success' &&
+            needs.morning-preflight.outputs.refresh == 'true')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +76,9 @@ jobs:
             cp .feed-cache/data.json data.json
           fi
           python3 collect.py
+      - name: Require a fresh and complete fallback snapshot
+        if: ${{ github.event_name == 'schedule' && github.event.schedule == '35 22 * * *' }}
+        run: python3 briefing_refresh.py verify data.json
       - name: Prepare Korean advisory text
         continue-on-error: true
         timeout-minutes: 7
@@ -67,6 +93,8 @@ jobs:
           cp cve-archive.json .feed-cache/cve-archive.json
           cp index.html style.css app.js data.json debian-packages.json cve-archive.json _site/
       - name: Send Teams alerts
+        # The fallback refresh is for Pages only; regular Teams runs are unchanged.
+        if: ${{ github.event_name != 'schedule' || github.event.schedule != '35 22 * * *' }}
         # Never fail the deploy over alerts; unsent alerts are retried on the next run.
         continue-on-error: true
         timeout-minutes: 3

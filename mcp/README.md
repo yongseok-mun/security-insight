@@ -22,7 +22,10 @@ npx wrangler login
 npx wrangler deploy
 npx wrangler secret put ADMIN_TOKEN
 npx wrangler secret put KEY_ENCRYPTION_SECRET
+npx wrangler secret put TEAMS_WEBHOOK_URL
 ```
+
+- `TEAMS_WEBHOOK_URL`은 선택입니다. 등록하면 Worker가 매시 30분에 공개 데이터의 갱신 시각을 확인해, 4시간·24시간 넘게 갱신되지 않았을 때 한 번씩 Teams로 알립니다. GitHub Actions 수집이 아예 멈춰도 알 수 있도록 Actions 밖에서 확인합니다. 데이터를 불러오지 못하면 최대 6시간마다 알립니다. 저장소 Secret과 같은 URL을 써도 됩니다.
 
 - 두 값은 각기 별도로 생성한 32바이트 랜덤 값을 64자 16진수로 준비합니다. 예를 들어 `openssl rand -hex 32`를 각각 실행합니다.
 - Cloudflare 대시보드에서도 Worker의 **Settings → Variables and secrets**에서 두 값을 Secret으로 등록할 수 있습니다. 저장소 파일, 브라우저 URL, 로그에 값을 넣지 마세요.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import worker, { KeyStore } from './worker.mjs';
+import worker, { KeyStore, watchdog } from './worker.mjs';
 
 function fixture() {
   const entries = new Map();
@@ -113,4 +113,29 @@ test('repository retains a separate Worker configuration', async () => {
   const config = await readFile(new URL('./wrangler.toml', import.meta.url), 'utf8');
   assert.match(config, /new_sqlite_classes = \["KeyStore"\]/);
   assert.doesNotMatch(config, /ADMIN_TOKEN|KEY_ENCRYPTION_SECRET/);
+});
+
+test('watchdog alerts once when the snapshot turns stale and is quiet otherwise', async (t) => {
+  const posts = [];
+  const updatedAt = Date.parse('2026-12-07T00:17:00Z');
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (options?.method === 'POST') { posts.push(JSON.parse(options.body)); return new Response('', { status: 202 }); }
+    return Response.json({ updatedAt: new Date(updatedAt).toISOString() });
+  });
+  const env = { TEAMS_WEBHOOK_URL: 'https://hook.example/teams' };
+  const at = (hours) => updatedAt + hours * 3600000;
+  assert.equal(await watchdog(at(3.2), env), null);
+  assert.match(await watchdog(at(4.2), env), /4시간째/);
+  assert.equal(await watchdog(at(5.2), env), null);
+  assert.match(await watchdog(at(24.2), env), /24시간째/);
+  assert.equal(posts.length, 2);
+  assert.equal(await watchdog(at(4.2), {}), null); // no webhook configured
+});
+
+test('watchdog reports an unreachable snapshot at most every 6 hours', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url, options) =>
+    options?.method === 'POST' ? new Response('', { status: 202 }) : new Response('', { status: 503 }));
+  const env = { TEAMS_WEBHOOK_URL: 'https://hook.example/teams' };
+  assert.match(await watchdog(Date.parse('2026-12-07T06:30:00Z'), env), /HTTP 503/);
+  assert.equal(await watchdog(Date.parse('2026-12-07T07:30:00Z'), env), null);
 });

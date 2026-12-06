@@ -81,8 +81,9 @@ add('list_cves', '공개 CVE를 ID·제목·제품명으로 검색합니다. 최
   } else {
     items.sort(newest);
   }
-  const summaries = items.map(({ id, title, product, published, cvss, cvssSource, epss, kev, kevDate,
-    archivedAt, impactArea }) => ({ id, title, product, published, cvss, cvssSource, epss, kev, kevDate, archivedAt,
+  const summaries = items.map(({ id, title, product, published, cvss, cvssSource, epss, kev, kevDate, kevDue,
+    kevRansomware, archivedAt, impactArea }) => ({ id, title, product, published, cvss, cvssSource, epss, kev, kevDate,
+    kevDue, kevRansomware, archivedAt,
     impactArea: impactArea ?? { primary: 'unclassified', areas: [], evidence: {} } }));
   return fromSnapshot(data, { scope: archived ? 'archive' : 'current', ...page(summaries, args) });
 });
